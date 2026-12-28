@@ -20,7 +20,7 @@ import {
 } from "lucide-react";
 import { motion } from "framer-motion";
 import toast from "react-hot-toast";
-import { doc, updateDoc, getDoc } from "firebase/firestore";
+import { doc, setDoc, getDoc } from "firebase/firestore";
 import { db } from "../lib/firebase";
 
 interface UserSettings {
@@ -104,7 +104,7 @@ export default function Settings() {
     
     setLoading(true);
     try {
-      await updateDoc(doc(db, "userSettings", user.uid), settings);
+      await setDoc(doc(db, "userSettings", user.uid), settings, { merge: true });
       toast.success("Settings saved successfully!");
     } catch (error) {
       console.error("Error saving settings:", error);

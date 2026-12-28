@@ -36,10 +36,14 @@ import {
   Zap,
 } from "lucide-react";
 import { AnimatePresence, motion } from "framer-motion";
+import toast from "react-hot-toast";
 import FirebaseConnectionStatus from "./FirebaseConnectionStatus";
 
 function Layout() {
-  const { signOut, user } = useAuthStore();
+  const { signOut, user, userData } = useAuthStore();
+  const isAdminUser = ["admin", "super_admin"].includes(
+    (userData?.role || "").toLowerCase()
+  );
   const { theme, setTheme } = useThemeStore();
   const location = useLocation();
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
@@ -340,18 +344,20 @@ function Layout() {
               </button>
               {expandedSections.administration && (
                 <div className="ml-5 mt-1 space-y-1">
-                  <Link
-                    to="/users"
-                    onClick={closeSidebar}
-                    className={`flex items-center gap-3 px-3 py-1.5 text-sm rounded-lg transition-all duration-200 hover:shadow-sm ${
-                      isActive("/users")
-                        ? "bg-gradient-to-r from-cyan-100 to-orange-100 dark:bg-gradient-to-r dark:from-cyan-900/30 dark:to-orange-900/30 text-black dark:text-white font-medium border border-cyan-300 dark:border-orange-500/40"
-                        : "text-black dark:text-white hover:bg-gradient-to-r hover:from-cyan-50 hover:to-orange-50 dark:hover:bg-gradient-to-r dark:hover:from-cyan-900/20 dark:hover:to-orange-900/20"
-                    }`}
-                  >
-                    <UserPlus className="w-4 h-4" />
-                    User Management
-                  </Link>
+                  {isAdminUser && (
+                    <Link
+                      to="/users"
+                      onClick={closeSidebar}
+                      className={`flex items-center gap-3 px-3 py-1.5 text-sm rounded-lg transition-all duration-200 hover:shadow-sm ${
+                        isActive("/users")
+                          ? "bg-gradient-to-r from-cyan-100 to-orange-100 dark:bg-gradient-to-r dark:from-cyan-900/30 dark:to-orange-900/30 text-black dark:text-white font-medium border border-cyan-300 dark:border-orange-500/40"
+                          : "text-black dark:text-white hover:bg-gradient-to-r hover:from-cyan-50 hover:to-orange-50 dark:hover:bg-gradient-to-r dark:hover:from-cyan-900/20 dark:hover:to-orange-900/20"
+                      }`}
+                    >
+                      <UserPlus className="w-4 h-4" />
+                      User Management
+                    </Link>
+                  )}
                   <Link
                     to="/settings"
                     onClick={closeSidebar}
@@ -467,99 +473,6 @@ function Layout() {
             </div>
 
             <div className="flex items-center gap-2">
-              <div className="relative filter-dropdown z-dropdown">
-                <button
-                  onClick={() => setFilterOpen(!filterOpen)}
-                  className="flex items-center gap-1 px-3 py-1.5 text-xs border border-gray-200 dark:border-purple-500/30 rounded-lg bg-white dark:bg-black/90 text-gray-700 dark:text-purple-300 hover:bg-gray-50 dark:hover:bg-black/80 shadow-sm transition-all duration-200 hover:shadow-md dark:shadow-purple-500/20 relative z-dropdown"
-                >
-                  <Filter className="w-4 h-4" />
-                  Filter
-                  <ChevronDown className="w-4 h-4" />
-                </button>
-                {filterOpen && (
-                  <div className="absolute right-0 top-full mt-1 w-48 bg-white dark:bg-black/95 border border-gray-200 dark:border-purple-500/30 rounded shadow-lg z-max p-3">
-                    <div className="space-y-3">
-                      <div>
-                        <label className="block text-xs font-medium text-gray-700 dark:text-gray-300 mb-1">
-                          Status
-                        </label>
-                        <select className="w-full px-2 py-1 text-xs border border-gray-200 dark:border-purple-500/30 rounded bg-white dark:bg-black/90 text-gray-900 dark:text-purple-100 focus:outline-none focus:ring-1 focus:ring-purple-500">
-                          <option>All Status</option>
-                          <option>Active</option>
-                          <option>Completed</option>
-                          <option>On Hold</option>
-                        </select>
-                      </div>
-                      <div>
-                        <label className="block text-xs font-medium text-gray-700 dark:text-purple-300 mb-1">
-                          Assignee
-                        </label>
-                        <select className="w-full px-2 py-1 text-xs border border-gray-200 dark:border-purple-500/30 rounded bg-white dark:bg-black/90 text-gray-900 dark:text-purple-100 focus:outline-none focus:ring-1 focus:ring-purple-500">
-                          <option>All Members</option>
-                          <option>Me</option>
-                          <option>Team Lead</option>
-                          <option>Unassigned</option>
-                        </select>
-                      </div>
-                      <div className="flex justify-between pt-2">
-                        <button
-                          onClick={() => setFilterOpen(false)}
-                          className="px-2 py-1 text-xs text-gray-600 dark:text-purple-400 hover:text-gray-900 dark:hover:text-purple-200"
-                        >
-                          Clear
-                        </button>
-                        <button
-                          onClick={() => setFilterOpen(false)}
-                          className="px-2 py-1 text-xs bg-purple-600 text-white rounded hover:bg-purple-700"
-                        >
-                          Apply
-                        </button>
-                      </div>
-                    </div>
-                  </div>
-                )}
-              </div>
-
-              <div className="relative sort-dropdown z-dropdown">
-                <button
-                  onClick={() => setSortOpen(!sortOpen)}
-                  className="flex items-center gap-1 px-3 py-1.5 text-xs border border-gray-200 dark:border-purple-500/30 rounded-lg bg-white dark:bg-black/90 text-gray-700 dark:text-purple-300 hover:bg-gray-50 dark:hover:bg-black/80 shadow-sm transition-all duration-200 hover:shadow-md dark:shadow-purple-500/20 relative z-dropdown"
-                >
-                  <ArrowUpDown className="w-4 h-4" />
-                  Sort
-                  <ChevronDown className="w-4 h-4" />
-                </button>
-                {sortOpen && (
-                  <div className="absolute right-0 top-full mt-1 w-40 bg-white dark:bg-black/95 border border-gray-200 dark:border-purple-500/30 rounded shadow-lg z-max p-2">
-                    <div className="space-y-1">
-                      <button
-                        onClick={() => setSortOpen(false)}
-                        className="w-full text-left px-2 py-1 text-xs hover:bg-gray-100 dark:hover:bg-purple-700/40 rounded dark:text-purple-100"
-                      >
-                        Date Created
-                      </button>
-                      <button
-                        onClick={() => setSortOpen(false)}
-                        className="w-full text-left px-2 py-1 text-xs hover:bg-gray-100 dark:hover:bg-purple-700/40 rounded dark:text-purple-100"
-                      >
-                        Due Date
-                      </button>
-                      <button
-                        onClick={() => setSortOpen(false)}
-                        className="w-full text-left px-2 py-1 text-xs hover:bg-gray-100 dark:hover:bg-purple-700/40 rounded dark:text-purple-100"
-                      >
-                        Priority
-                      </button>
-                      <button
-                        onClick={() => setSortOpen(false)}
-                        className="w-full text-left px-2 py-1 text-xs hover:bg-gray-100 dark:hover:bg-purple-700/40 rounded dark:text-purple-100"
-                      >
-                        Alphabetical
-                      </button>
-                    </div>
-                  </div>
-                )}
-              </div>
 
               <Link
                 to="/TeamManager"
@@ -570,8 +483,16 @@ function Layout() {
               </Link>
 
               <button
-                onClick={() => {
-                  navigator.clipboard.writeText(window.location.href);
+                onClick={async () => {
+                  try {
+                    if (!navigator.clipboard) {
+                      throw new Error("Clipboard unavailable");
+                    }
+                    await navigator.clipboard.writeText(window.location.href);
+                    toast.success("Page link copied to clipboard");
+                  } catch {
+                    toast.error("Failed to copy link");
+                  }
                 }}
                 className="px-3 py-1.5 text-xs bg-gradient-to-r from-purple-600 to-purple-700 text-white rounded-lg hover:from-purple-700 hover:to-purple-800 shadow-md transition-all duration-200 hover:shadow-lg transform hover:scale-105"
                 title="Copy project link"

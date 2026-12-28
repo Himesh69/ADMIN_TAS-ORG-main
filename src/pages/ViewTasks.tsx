@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from "react";
 import { useQuery, useMutation } from "react-query";
+import { sanitizeExternalUrl } from "../lib/utils";
 import {
   collection,
   addDoc,
@@ -32,7 +33,10 @@ function Projects() {
   const [progressFilter, setProgressFilter] = useState(""); // 'completed' | 'in_progress' | 'pending' | ''
   // e.g., "2025-08-04"
 
-  const { user } = useAuthStore();
+  const { user, userData } = useAuthStore();
+  const isAdmin = ["admin", "super_admin"].includes(
+    (userData?.role || "").toLowerCase()
+  );
   const [reassigningTask, setReassigningTask] = useState(null);
   const [reassignComment, setReassignComment] = useState("");
   const [projectMap, setProjectMap] = useState({});
@@ -96,13 +100,15 @@ function Projects() {
   });
 
   const { data: projects = [] } = useQuery(
-    ["projects", user?.uid],
+    ["projects", user?.uid, isAdmin],
     async () => {
       if (!user?.uid) return [];
-      const q = query(
-        collection(db, "projects"),
-        where("created_by", "==", user.uid)
-      );
+      const q = isAdmin
+        ? collection(db, "projects")
+        : query(
+            collection(db, "projects"),
+            where("created_by", "==", user.uid)
+          );
       const snap = await getDocs(q);
       return snap.docs.map((doc) => ({ id: doc.id, ...doc.data() }));
     }
@@ -297,15 +303,10 @@ function Projects() {
         <div className="flex items-center">
           <label className="font-medium mr-2">Due Date:</label>
           <input
-            type="datetime-local"
+            type="date"
             className="border p-1"
-            value={editedTask.due_date}
-            onChange={(e) =>
-              setEditedTask((prev) => ({
-                ...prev,
-                due_date: e.target.value,
-              }))
-            }
+            value={filterDate}
+            onChange={(e) => setFilterDate(e.target.value)}
           />
         </div>
 
@@ -383,18 +384,34 @@ function Projects() {
                   .join(" ")
                   .toLowerCase();
 
-                const matchesSearch = values.includes(searchTerm);
+                const matchesSearch = !searchTerm || values.includes(searchTerm);
+
+                let taskDueDateStr = "";
+                if (task.due_date) {
+                  try {
+                    const d = typeof task.due_date?.toDate === "function"
+                      ? task.due_date.toDate()
+                      : typeof task.due_date?.seconds === "number"
+                        ? new Date(task.due_date.seconds * 1000)
+                        : new Date(task.due_date);
+                    if (!Number.isNaN(d.getTime())) {
+                      taskDueDateStr = format(d, "yyyy-MM-dd");
+                    }
+                  } catch {
+                    taskDueDateStr = "";
+                  }
+                }
 
                 const matchesDate = filterDate
-                  ? format(new Date(task.due_date), "yyyy-MM-dd") === filterDate
+                  ? taskDueDateStr === filterDate
                   : true;
 
                 const matchesReview = reviewFilter
-                  ? task.status === reviewFilter
+                  ? (task.status || "pending") === reviewFilter
                   : true;
 
                 const matchesProgress = progressFilter
-                  ? task.progress_status === progressFilter
+                  ? (task.progress_status || task.status || "pending") === progressFilter
                   : true;
 
                 return (
@@ -572,11 +589,11 @@ function Projects() {
                     </div>
                     <div>
                       Link:{" "}
-                      {task.progress_link ? (
+                      {sanitizeExternalUrl(task.progress_link) ? (
                         <a
-                          href={task.progress_link}
+                          href={sanitizeExternalUrl(task.progress_link) || undefined}
                           target="_blank"
-                          rel="noreferrer"
+                          rel="noopener noreferrer"
                           className="text-blue-500 underline text-xs"
                         >
                           Open

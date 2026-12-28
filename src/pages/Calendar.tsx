@@ -1,4 +1,6 @@
 import React, { useState, useEffect } from "react";
+import { useNavigate } from "react-router-dom";
+import toast from "react-hot-toast";
 import { motion, AnimatePresence } from "framer-motion";
 import {
   ChevronLeft,
@@ -36,8 +38,9 @@ interface Task {
 }
 
 const Calendar = () => {
+  const navigate = useNavigate();
   const [currentDate, setCurrentDate] = useState(dayjs());
-  const [viewMode, setViewMode] = useState<"month" | "week" | "table">("month");
+  const [viewMode, setViewMode] = useState<"month" | "week" | "table" | "calendar" | "timeline">("calendar");
   const [tasks, setTasks] = useState<Task[]>([]);
   const [loading, setLoading] = useState(true);
   const [selectedDate, setSelectedDate] = useState<string | null>(null);
@@ -71,8 +74,12 @@ const Calendar = () => {
   };
 
   const generateCalendarDays = () => {
-    const firstDay = currentDate.startOf("month").startOf("week");
-    const lastDay = currentDate.endOf("month").endOf("week");
+    const monthStart = currentDate.startOf("month");
+    const monthEnd = currentDate.endOf("month");
+    const startOffset = (monthStart.day() + 6) % 7;
+    const endOffset = (7 - ((monthEnd.day() + 6) % 7) - 1 + 7) % 7;
+    const firstDay = monthStart.subtract(startOffset, "day");
+    const lastDay = monthEnd.add(endOffset, "day");
     const days = [];
     let current = firstDay;
 
@@ -148,10 +155,26 @@ const Calendar = () => {
               </div>
             </div>
             <div className="flex items-center gap-3">
-              <button className="px-4 py-2 text-sm bg-white/80 dark:bg-purple-500/20 text-purple-700 dark:text-purple-300 hover:bg-purple-50 dark:hover:bg-purple-500/30 border border-purple-200 dark:border-purple-500/30 rounded-lg transition-all duration-200">
+              <button
+                onClick={async () => {
+                  try {
+                    if (!navigator.clipboard) {
+                      throw new Error("Clipboard unavailable");
+                    }
+                    await navigator.clipboard.writeText(window.location.href);
+                    toast.success("Calendar link copied to clipboard");
+                  } catch {
+                    toast.error("Failed to copy link");
+                  }
+                }}
+                className="px-4 py-2 text-sm bg-white/80 dark:bg-purple-500/20 text-purple-700 dark:text-purple-300 hover:bg-purple-50 dark:hover:bg-purple-500/30 border border-purple-200 dark:border-purple-500/30 rounded-lg transition-all duration-200"
+              >
                 Share
               </button>
-              <button className="px-4 py-2 text-sm bg-gradient-to-r from-cyan-600 to-orange-600 dark:from-purple-600 dark:to-purple-700 text-white rounded-lg hover:shadow-lg transition-all duration-200">
+              <button
+                onClick={() => navigate("/mytasks")}
+                className="px-4 py-2 text-sm bg-gradient-to-r from-cyan-600 to-orange-600 dark:from-purple-600 dark:to-purple-700 text-white rounded-lg hover:shadow-lg transition-all duration-200"
+              >
                 Create
               </button>
             </div>
@@ -283,6 +306,89 @@ const Calendar = () => {
           animate={{ opacity: 1, y: 0 }}
           className="liquid-glass-card rounded-b-3xl"
         >
+          {/* View Content */}
+          {viewMode === "table" ? (
+            <div className="p-4 overflow-x-auto">
+              <table className="w-full text-sm text-left border-collapse">
+                <thead>
+                  <tr className="border-b border-gray-200 dark:border-purple-500/20 text-gray-600 dark:text-purple-200">
+                    <th className="py-3 px-4 font-semibold">Title</th>
+                    <th className="py-3 px-4 font-semibold">Due Date</th>
+                    <th className="py-3 px-4 font-semibold">Priority</th>
+                    <th className="py-3 px-4 font-semibold">Status</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {tasks.length === 0 ? (
+                    <tr>
+                      <td colSpan={4} className="py-8 text-center text-gray-500 dark:text-purple-300">
+                        No tasks found
+                      </td>
+                    </tr>
+                  ) : (
+                    tasks.map((task) => (
+                      <tr key={task.id} className="border-b border-gray-100 dark:border-purple-500/10">
+                        <td className="py-3 px-4 font-medium text-gray-900 dark:text-white">{task.title}</td>
+                        <td className="py-3 px-4 text-gray-600 dark:text-purple-200">
+                          {task.due_date ? dayjs(task.due_date).format("YYYY-MM-DD") : "Not set"}
+                        </td>
+                        <td className="py-3 px-4 capitalize text-gray-600 dark:text-purple-200">{task.priority || "medium"}</td>
+                        <td className="py-3 px-4 capitalize text-gray-600 dark:text-purple-200">{task.status || "pending"}</td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+          ) : viewMode === "month" ? (
+            <div className="p-4 grid grid-cols-1 md:grid-cols-3 gap-4">
+              {(["pending", "in_progress", "completed"] as const).map((statusKey) => {
+                const colTasks = tasks.filter((t) => (t.status || "pending") === statusKey);
+                return (
+                  <div key={statusKey} className="bg-gray-50 dark:bg-purple-900/20 rounded-xl p-4 border border-gray-200 dark:border-purple-500/20">
+                    <h3 className="text-sm font-semibold capitalize text-gray-800 dark:text-purple-100 mb-3">
+                      {statusKey.replace("_", " ")} ({colTasks.length})
+                    </h3>
+                    <div className="space-y-2">
+                      {colTasks.length === 0 ? (
+                        <p className="text-xs text-gray-500 dark:text-purple-300">No tasks</p>
+                      ) : (
+                        colTasks.map((t) => (
+                          <div key={t.id} className="p-3 bg-white dark:bg-purple-950/40 rounded-lg border border-gray-200 dark:border-purple-500/20 text-sm">
+                            <div className="font-medium text-gray-900 dark:text-white">{t.title}</div>
+                            <div className="text-xs text-gray-500 dark:text-purple-300 mt-1">
+                              {t.due_date ? dayjs(t.due_date).format("MMM D, YYYY") : "No due date"}
+                            </div>
+                          </div>
+                        ))
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          ) : viewMode === "timeline" ? (
+            <div className="p-4 space-y-3">
+              {tasks.length === 0 ? (
+                <p className="text-center py-8 text-gray-500 dark:text-purple-300">No scheduled tasks</p>
+              ) : (
+                [...tasks]
+                  .sort((a, b) => (a.due_date || "").localeCompare(b.due_date || ""))
+                  .map((task) => (
+                    <div key={task.id} className="flex items-center justify-between p-3 bg-gray-50 dark:bg-purple-900/20 rounded-lg border border-gray-200 dark:border-purple-500/20">
+                      <div>
+                        <div className="font-medium text-gray-900 dark:text-white">{task.title}</div>
+                        <div className="text-xs text-gray-500 dark:text-purple-300 capitalize">{task.status || "pending"}</div>
+                      </div>
+                      <span className="text-xs font-medium text-cyan-700 dark:text-purple-200">
+                        {task.due_date ? dayjs(task.due_date).format("MMM D, YYYY") : "No due date"}
+                      </span>
+                    </div>
+                  ))
+              )}
+            </div>
+          ) : (
+          <>
           {/* Days of Week Header */}
           <div className="grid grid-cols-7 gap-px bg-gray-200 dark:bg-purple-500/20 rounded-t-lg overflow-hidden">
             {["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map((day) => (
@@ -348,6 +454,8 @@ const Calendar = () => {
               })}
             </AnimatePresence>
           </div>
+          </>
+          )}
         </motion.div>
 
         {/* Task Statistics */}

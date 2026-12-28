@@ -2,7 +2,10 @@ import React, { useEffect, useState } from "react";
 import {
   collection,
   doc,
+  getDoc,
   getDocs,
+  query,
+  where,
   setDoc,
   updateDoc,
   deleteDoc,
@@ -60,20 +63,51 @@ export default function TeamManager() {
   const [teamDescription, setTeamDescription] = useState("");
   const [selectedMembers, setSelectedMembers] = useState([]);
   const [editId, setEditId] = useState(null);
-  const { user } = useAuthStore(); // ✅ Get current user
+  const { user, userData } = useAuthStore(); // ✅ Get current user
+  const isAdmin = ["admin", "super_admin"].includes(
+    (userData?.role || "").toLowerCase()
+  );
 
   useEffect(() => {
     const fetchData = async () => {
-      const empSnap = await getDocs(collection(db, "employees"));
-      setEmployees(empSnap.docs.map((doc) => ({ id: doc.id, ...doc.data() })));
-      refreshTeams();
+      if (!user?.uid) return;
+      const loadedTeams = await refreshTeams();
+      if (isAdmin) {
+        const empSnap = await getDocs(collection(db, "employees"));
+        setEmployees(empSnap.docs.map((d) => ({ id: d.id, ...d.data() })));
+      } else {
+        const memberIds = Array.from(
+          new Set(
+            loadedTeams.flatMap((t: any) =>
+              Array.isArray(t.members) ? t.members : []
+            )
+          )
+        );
+        const docs = await Promise.all(
+          memberIds.map(async (id) => {
+            try {
+              const snap = await getDoc(doc(db, "employees", id));
+              return snap.exists() ? { id: snap.id, ...snap.data() } : null;
+            } catch {
+              return null;
+            }
+          })
+        );
+        setEmployees(docs.filter(Boolean));
+      }
     };
     fetchData();
-  }, []);
+  }, [user?.uid, isAdmin]);
 
   const refreshTeams = async () => {
-    const teamSnap = await getDocs(collection(db, "teams"));
-    setTeams(teamSnap.docs.map((doc) => ({ id: doc.id, ...doc.data() })));
+    if (!user?.uid) return [];
+    const q = isAdmin
+      ? collection(db, "teams")
+      : query(collection(db, "teams"), where("created_by", "==", user.uid));
+    const teamSnap = await getDocs(q);
+    const list = teamSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
+    setTeams(list);
+    return list;
   };
 
   const handleCreateOrUpdate = async () => {

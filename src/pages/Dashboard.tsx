@@ -42,7 +42,10 @@ const { Title, Text } = Typography;
 const { Panel } = Collapse;
 
 export default function Dashboard() {
-  const { user } = useAuthStore();
+  const { user, userData } = useAuthStore();
+  const isAdmin = ["admin", "super_admin"].includes(
+    (userData?.role || "").toLowerCase()
+  );
   const navigate = useNavigate();
   const [loading, setLoading] = useState(true);
   const [employee, setEmployee] = useState<any>(null);
@@ -56,10 +59,8 @@ export default function Dashboard() {
     (async function fetchData() {
       setLoading(true);
       try {
-        const empSnap = await getDocs(
-          query(collection(db, "employees"), where("id", "==", user.uid))
-        );
-        setEmployee(empSnap.docs[0]?.data());
+        const empSnap = await getDoc(doc(db, "employees", user.uid));
+        setEmployee(empSnap.exists() ? empSnap.data() : undefined);
 
         const tSnap = await getDocs(
           query(collection(db, "tasks"), where("assigned_to", "==", user.uid))
@@ -72,13 +73,16 @@ export default function Dashboard() {
               t.project_name = ps.exists() ? ps.data()?.name : t.project_id;
             }
             if (t.created_by) {
-              const es = await getDocs(
-                query(
-                  collection(db, "employees"),
-                  where("id", "==", t.created_by)
-                )
-              );
-              t.assigned_by_name = es.docs[0]?.data()?.name || t.created_by;
+              if (isAdmin || t.created_by === user.uid) {
+                try {
+                  const es = await getDoc(doc(db, "employees", t.created_by));
+                  t.assigned_by_name = es.exists() ? es.data()?.name || t.created_by : t.created_by;
+                } catch {
+                  t.assigned_by_name = t.created_by;
+                }
+              } else {
+                t.assigned_by_name = t.created_by;
+              }
             }
             return t;
           })
@@ -89,12 +93,14 @@ export default function Dashboard() {
           (t.comments || []).forEach((c: any) => allCommentIds.add(c.userId))
         );
 
-        const empAll = await getDocs(collection(db, "employees"));
         const idToName: Record<string, string> = {};
-        empAll.forEach((d) => {
-          const dt = d.data();
-          if (allCommentIds.has(dt.id)) idToName[dt.id] = dt.name;
-        });
+        if (isAdmin) {
+          const empAll = await getDocs(collection(db, "employees"));
+          empAll.forEach((d) => {
+            const dt = d.data();
+            if (allCommentIds.has(dt.id)) idToName[dt.id] = dt.name;
+          });
+        }
 
         const finalTasks = enriched.map((t) => ({
           ...t,

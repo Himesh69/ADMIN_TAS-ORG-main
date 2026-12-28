@@ -4,6 +4,7 @@ import {
   query,
   where,
   getDocs,
+  addDoc,
   updateDoc,
   doc,
   getDoc,
@@ -18,6 +19,7 @@ import { motion, AnimatePresence } from "framer-motion";
 import { DragDropContext, Droppable, Draggable } from "react-beautiful-dnd";
 import {
   Plus,
+  X,
   Search,
   Filter,
   Calendar,
@@ -101,8 +103,51 @@ export default function MyTasks() {
   const [searchTerm, setSearchTerm] = useState("");
   const [selectedTask, setSelectedTask] = useState<Task | null>(null);
   const [showTaskModal, setShowTaskModal] = useState(false);
+  const [showNewTaskModal, setShowNewTaskModal] = useState(false);
+  const [newTaskTitle, setNewTaskTitle] = useState("");
+  const [newTaskDescription, setNewTaskDescription] = useState("");
+  const [newTaskPriority, setNewTaskPriority] = useState<"low" | "medium" | "high">("medium");
+  const [newTaskDueDate, setNewTaskDueDate] = useState("");
+  const [creatingTask, setCreatingTask] = useState(false);
   const [progressData, setProgressData] = useState<{ [key: string]: any }>({});
   const { user } = useAuthStore();
+
+  const handleCreateTask = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!user?.uid) return;
+    if (!newTaskTitle.trim()) {
+      toast.error("Task title is required");
+      return;
+    }
+    setCreatingTask(true);
+    try {
+      await addDoc(collection(db, "tasks"), {
+        title: newTaskTitle.trim(),
+        description: newTaskDescription.trim(),
+        priority: newTaskPriority,
+        due_date: newTaskDueDate || null,
+        status: "pending",
+        progress_status: "pending",
+        progress: 0,
+        assigned_to: user.uid,
+        created_by: user.uid,
+        created_at: new Date().toISOString(),
+        comments: [],
+      });
+      toast.success("Task created successfully!");
+      setNewTaskTitle("");
+      setNewTaskDescription("");
+      setNewTaskPriority("medium");
+      setNewTaskDueDate("");
+      setShowNewTaskModal(false);
+      await fetchTasks();
+    } catch (error: any) {
+      console.error("Failed to create task:", error);
+      toast.error(error?.message || "Failed to create task");
+    } finally {
+      setCreatingTask(false);
+    }
+  };
   const [userMap, setUserMap] = useState<{ [key: string]: string }>({});
   const [filterStatus, setFilterStatus] = useState<string>("all");
   const [filterPriority, setFilterPriority] = useState<string>("all");
@@ -201,12 +246,19 @@ export default function MyTasks() {
       ];
 
       const usersSnap = await Promise.all(
-        createdByIds.map((id) => getDoc(doc(db, "employees", id)))
+        createdByIds.map(async (id) => {
+          if (!id) return null;
+          try {
+            return await getDoc(doc(db, "employees", id));
+          } catch {
+            return null;
+          }
+        })
       );
 
       const userMapping: { [key: string]: string } = {};
       usersSnap.forEach((docSnap) => {
-        if (docSnap.exists()) {
+        if (docSnap && docSnap.exists()) {
           const data = docSnap.data();
           userMapping[docSnap.id] = data.name || docSnap.id;
         }
@@ -623,6 +675,7 @@ export default function MyTasks() {
               <motion.button
                 whileHover={{ scale: 1.05 }}
                 whileTap={{ scale: 0.95 }}
+                onClick={() => setShowNewTaskModal(true)}
                 className="px-6 py-3 bg-gradient-to-r from-cyan-500 to-orange-500 dark:from-purple-600 dark:to-purple-700 text-white rounded-xl shadow-lg hover:shadow-xl transition-all duration-300 flex items-center space-x-2"
               >
                 <Plus className="h-5 w-5" />
@@ -891,7 +944,109 @@ export default function MyTasks() {
           </div>
         )}
 
-        {/* Task Detail Modal */}
+        {/* New Task Modal */}
+      <AnimatePresence>
+        {showNewTaskModal && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            className="fixed inset-0 bg-black/50 backdrop-blur-sm z-50 flex items-center justify-center p-4"
+            onClick={() => setShowNewTaskModal(false)}
+          >
+            <motion.div
+              initial={{ scale: 0.95, opacity: 0 }}
+              animate={{ scale: 1, opacity: 1 }}
+              exit={{ scale: 0.95, opacity: 0 }}
+              className="bg-white dark:bg-gray-900 rounded-2xl p-6 w-full max-w-md shadow-2xl border border-gray-200 dark:border-gray-700"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="flex items-center justify-between mb-4">
+                <h3 className="text-lg font-bold text-gray-900 dark:text-white">Create New Task</h3>
+                <button
+                  type="button"
+                  onClick={() => setShowNewTaskModal(false)}
+                  className="p-1 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-800"
+                >
+                  <X className="h-5 w-5 text-gray-500" />
+                </button>
+              </div>
+              <form onSubmit={handleCreateTask} className="space-y-4">
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
+                    Title *
+                  </label>
+                  <input
+                    type="text"
+                    value={newTaskTitle}
+                    onChange={(e) => setNewTaskTitle(e.target.value)}
+                    required
+                    placeholder="Enter task title"
+                    className="w-full px-3 py-2 border border-gray-300 dark:border-gray-700 rounded-lg bg-white dark:bg-gray-800 text-gray-900 dark:text-white"
+                  />
+                </div>
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
+                    Description
+                  </label>
+                  <textarea
+                    rows={3}
+                    value={newTaskDescription}
+                    onChange={(e) => setNewTaskDescription(e.target.value)}
+                    placeholder="Enter task description"
+                    className="w-full px-3 py-2 border border-gray-300 dark:border-gray-700 rounded-lg bg-white dark:bg-gray-800 text-gray-900 dark:text-white"
+                  />
+                </div>
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
+                      Priority
+                    </label>
+                    <select
+                      value={newTaskPriority}
+                      onChange={(e) => setNewTaskPriority(e.target.value as "low" | "medium" | "high")}
+                      className="w-full px-3 py-2 border border-gray-300 dark:border-gray-700 rounded-lg bg-white dark:bg-gray-800 text-gray-900 dark:text-white"
+                    >
+                      <option value="low">Low</option>
+                      <option value="medium">Medium</option>
+                      <option value="high">High</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
+                      Due Date
+                    </label>
+                    <input
+                      type="date"
+                      value={newTaskDueDate}
+                      onChange={(e) => setNewTaskDueDate(e.target.value)}
+                      className="w-full px-3 py-2 border border-gray-300 dark:border-gray-700 rounded-lg bg-white dark:bg-gray-800 text-gray-900 dark:text-white"
+                    />
+                  </div>
+                </div>
+                <div className="flex gap-2 pt-2">
+                  <button
+                    type="button"
+                    onClick={() => setShowNewTaskModal(false)}
+                    className="flex-1 px-4 py-2 border border-gray-300 dark:border-gray-700 rounded-lg text-gray-700 dark:text-gray-300"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={creatingTask}
+                    className="flex-1 px-4 py-2 bg-cyan-600 hover:bg-cyan-700 text-white rounded-lg disabled:opacity-50"
+                  >
+                    {creatingTask ? "Creating..." : "Create Task"}
+                  </button>
+                </div>
+              </form>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* Task Detail Modal */}
         <AnimatePresence>
           {showTaskModal && selectedTask && (
             <motion.div

@@ -76,7 +76,10 @@ const CustomTooltip = ({ performanceData, children }) => {
   );
 };
 export default function EmployeePerformancePage() {
-  const { user } = useAuthStore(); // ✅ Move this here
+  const { user, userData } = useAuthStore(); // ✅ Move this here
+  const isAdmin = ["admin", "super_admin"].includes(
+    (userData?.role || "").toLowerCase()
+  );
 
   const [tasks, setTasks] = useState([]);
   //const [employees, setEmployees] = useState([]);
@@ -106,7 +109,9 @@ export default function EmployeePerformancePage() {
         }
 
         const teamsSnap = await getDocs(
-          query(collection(db, "teams"), where("created_by", "==", user.uid))
+          isAdmin
+            ? collection(db, "teams")
+            : query(collection(db, "teams"), where("created_by", "==", user.uid))
         );
 
         if (teamsSnap.empty) {
@@ -118,11 +123,33 @@ export default function EmployeePerformancePage() {
           return;
         }
 
-        const empSnap = await getDocs(collection(db, "employees"));
-        const allEmployees = empSnap.docs.map((doc) => ({
-          id: doc.id,
-          ...doc.data(),
-        }));
+        let allEmployees: any[] = [];
+        if (isAdmin) {
+          const empSnap = await getDocs(collection(db, "employees"));
+          allEmployees = empSnap.docs.map((d) => ({
+            id: d.id,
+            ...d.data(),
+          }));
+        } else {
+          const memberIds = Array.from(
+            new Set(
+              teamsSnap.docs.flatMap((t) =>
+                Array.isArray(t.data().members) ? t.data().members : []
+              )
+            )
+          );
+          const docs = await Promise.all(
+            memberIds.map(async (id) => {
+              try {
+                const snap = await getDoc(doc(db, "employees", id));
+                return snap.exists() ? { id: snap.id, ...snap.data() } : null;
+              } catch {
+                return null;
+              }
+            })
+          );
+          allEmployees = docs.filter(Boolean);
+        }
 
         const grouped = teamsSnap.docs.map((teamDoc) => {
           const teamData = teamDoc.data();
@@ -145,14 +172,20 @@ export default function EmployeePerformancePage() {
         });
 
         setGroupedEmployees(grouped);
-        // 🔢 Fetch task count per team
-        const tasksSnap = await getDocs(collection(db, "tasks"));
-        const allTasks = tasksSnap.docs.map((doc) => ({
-          id: doc.id,
-          ...doc.data(),
-        }));
+        // 🔢 Fetch task count per team (scoped to managed teams, no duplicate read)
+        const teamIds = grouped.map((team) => team.teamId);
+        const allTasks: any[] = [];
+        for (let i = 0; i < teamIds.length; i += 30) {
+          const chunk = teamIds.slice(i, i + 30);
+          const tasksSnap = await getDocs(
+            query(collection(db, "tasks"), where("teamId", "in", chunk))
+          );
+          tasksSnap.docs.forEach((d) => {
+            allTasks.push({ id: d.id, ...d.data() });
+          });
+        }
 
-        const taskCounts = {};
+        const taskCounts: Record<string, number> = {};
 
         grouped.forEach((team) => {
           const taskCount = allTasks.filter(
@@ -162,17 +195,8 @@ export default function EmployeePerformancePage() {
         });
 
         setTeamTasks(taskCounts);
-
-        const flatEmployees = grouped.flatMap((g) => g.members);
-        setEmployees(allEmployees); // 🔁 Use full list for lookups
-
-        const taskSnap = await getDocs(collection(db, "tasks"));
-        const tasksData = taskSnap.docs.map((doc) => ({
-          id: doc.id,
-          ...doc.data(),
-        }));
-
-        setTasks(tasksData);
+        setEmployees(allEmployees);
+        setTasks(allTasks);
       } catch (error) {
         console.error("❌ Error loading data", error);
       } finally {

@@ -1,8 +1,9 @@
 import { initializeApp } from "firebase/app";
 import { getAnalytics } from "firebase/analytics";
-import { getAuth, createUserWithEmailAndPassword } from "firebase/auth";
+import { getAuth, createUserWithEmailAndPassword, connectAuthEmulator } from "firebase/auth";
 import {
   getFirestore,
+  connectFirestoreEmulator,
   collection,
   query,
   where,
@@ -26,10 +27,25 @@ const firebaseConfig = {
   appId: "1:45780204594:web:24c9b2ffaf6b0ad05f102b",
   measurementId: "G-KR98Y1EEK3",
 };
-const app = initializeApp(firebaseConfig);
-export const analytics = getAnalytics(app);
+const useEmulators =
+  import.meta.env.VITE_USE_FIREBASE_EMULATORS === "true" ||
+  import.meta.env.MODE === "emulator";
+
+const app = initializeApp(
+  useEmulators ? { ...firebaseConfig, projectId: "demo-tas-admin" } : firebaseConfig
+);
+export const analytics = useEmulators ? null : getAnalytics(app);
 export const auth = getAuth(app);
 export const db = getFirestore(app);
+
+if (useEmulators && typeof window !== "undefined") {
+  const g = window as unknown as { __tasAdminEmulatorsConnected?: boolean };
+  if (!g.__tasAdminEmulatorsConnected) {
+    connectAuthEmulator(auth, "http://127.0.0.1:9199", { disableWarnings: true });
+    connectFirestoreEmulator(db, "127.0.0.1", 8181);
+    g.__tasAdminEmulatorsConnected = true;
+  }
+}
 
 export const ROLES = {
   SUPER_ADMIN: "super_admin",

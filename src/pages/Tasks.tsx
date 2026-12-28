@@ -30,7 +30,10 @@ function Projects() {
     null
   );
 
-  const { user } = useAuthStore();
+  const { user, userData } = useAuthStore();
+  const isAdmin = ["admin", "super_admin"].includes(
+    (userData?.role || "").toLowerCase()
+  );
   const sendTaskAssignmentEmail = async ({
     toEmail,
     taskId = "Not provided",
@@ -72,24 +75,22 @@ Description: ${description}
     console.log("✅ Email sent successfully");
   };
 
-  const { data: teams = [] } = useQuery(["teams", user?.uid], async () => {
+  const { data: teams = [] } = useQuery(["teams", user?.uid, isAdmin], async () => {
     if (!user?.uid) return [];
-    const q = query(
-      collection(db, "teams"),
-      where("created_by", "==", user.uid)
-    );
+    const q = isAdmin
+      ? collection(db, "teams")
+      : query(collection(db, "teams"), where("created_by", "==", user.uid));
     const snap = await getDocs(q);
     return snap.docs.map((doc) => ({ id: doc.id, ...doc.data() }));
   });
 
   const { data: projects = [] } = useQuery(
-    ["projects", user?.uid],
+    ["projects", user?.uid, isAdmin],
     async () => {
       if (!user?.uid) return [];
-      const q = query(
-        collection(db, "projects"),
-        where("created_by", "==", user.uid)
-      );
+      const q = isAdmin
+        ? collection(db, "projects")
+        : query(collection(db, "projects"), where("created_by", "==", user.uid));
       const snap = await getDocs(q);
       return snap.docs.map((doc) => ({ id: doc.id, ...doc.data() }));
     }

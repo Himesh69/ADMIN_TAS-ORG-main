@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import { 
+import {
   signInWithEmailAndPassword,
   signOut as firebaseSignOut,
   onAuthStateChanged,
@@ -9,18 +9,22 @@ import { auth, db } from '../lib/firebase';
 import { doc, getDoc, collection, query, where, getDocs } from 'firebase/firestore';
 import toast from 'react-hot-toast';
 
-interface UserData {
+export interface UserData {
   uid: string;
   email: string | null;
   role: string;
   fullName: string;
   department?: string;
   permissions: string[];
+  status?: string;
+  isActive?: boolean;
 }
 
 interface AuthState {
   user: User | null;
   userData: UserData | null;
+  isTeamLeader: boolean;
+  roleLoading: boolean;
   loading: boolean;
   signIn: (email: string, password: string) => Promise<void>;
   signOut: () => Promise<void>;
@@ -28,36 +32,107 @@ interface AuthState {
   setUserData: (userData: UserData | null) => void;
 }
 
+const INACTIVE_STATUSES = new Set(['inactive', 'disabled', 'deleted', 'suspended']);
+
+async function loadActiveUserProfile(uid: string): Promise<
+  | { ok: true; userData: UserData; isTeamLeader: boolean }
+  | { ok: false; reason: string }
+> {
+  let userData: UserData | null = null;
+
+  const directSnap = await getDoc(doc(db, 'users', uid));
+  if (directSnap.exists()) {
+    userData = directSnap.data() as UserData;
+  } else {
+    const q = query(collection(db, 'users'), where('uid', '==', uid));
+    const querySnapshot = await getDocs(q);
+    if (!querySnapshot.empty) {
+      userData = querySnapshot.docs[0].data() as UserData;
+    }
+  }
+
+  if (!userData) {
+    return { ok: false, reason: 'Account profile not found. Please contact your administrator.' };
+  }
+
+  const normalizedStatus = (userData.status || '').toLowerCase();
+  if (userData.isActive === false || INACTIVE_STATUSES.has(normalizedStatus)) {
+    return { ok: false, reason: 'This account is inactive. Please contact your administrator.' };
+  }
+
+  let isTeamLeader = false;
+  try {
+    const tlSnap = await getDoc(doc(db, 'teamLeaders', uid));
+    isTeamLeader = tlSnap.exists();
+  } catch {
+    isTeamLeader = false;
+  }
+
+  return { ok: true, userData, isTeamLeader };
+}
+
 export const useAuthStore = create<AuthState>((set) => ({
   user: null,
   userData: null,
+  isTeamLeader: false,
+  roleLoading: true,
   loading: true,
   signIn: async (email: string, password: string) => {
     try {
       const userCredential = await signInWithEmailAndPassword(auth, email, password);
-      set({ user: userCredential.user });
-      
-      // Fetch additional user data from Firestore
-      const usersRef = collection(db, 'users');
-      const q = query(usersRef, where('uid', '==', userCredential.user.uid));
-      const querySnapshot = await getDocs(q);
-      
-      if (!querySnapshot.empty) {
-        const userData = querySnapshot.docs[0].data() as UserData;
-        set({ userData });
+      const profile = await loadActiveUserProfile(userCredential.user.uid);
+
+      if (!profile.ok) {
+        await firebaseSignOut(auth);
+        set({
+          user: null,
+          userData: null,
+          isTeamLeader: false,
+          roleLoading: false,
+          loading: false,
+        });
+        throw new Error(profile.reason);
       }
-      
+
+      set({
+        user: userCredential.user,
+        userData: profile.userData,
+        isTeamLeader: profile.isTeamLeader,
+        roleLoading: false,
+        loading: false,
+      });
+
       toast.success('Successfully signed in!');
     } catch (error: any) {
       console.error('Sign in error:', error);
-      toast.error(error.message || 'Failed to sign in');
+      const code = error?.code || '';
+      if (
+        code === 'auth/user-not-found' ||
+        code === 'auth/wrong-password' ||
+        code === 'auth/invalid-credential' ||
+        code === 'auth/user-disabled'
+      ) {
+        toast.error('Invalid email or password. Please try again.');
+      } else if (code === 'auth/invalid-email') {
+        toast.error('Please enter a valid email address.');
+      } else if (code === 'auth/too-many-requests') {
+        toast.error('Too many failed attempts. Please try again later.');
+      } else {
+        toast.error(error?.message || 'Failed to sign in');
+      }
       throw error;
     }
   },
   signOut: async () => {
     try {
       await firebaseSignOut(auth);
-      set({ user: null, userData: null });
+      set({
+        user: null,
+        userData: null,
+        isTeamLeader: false,
+        roleLoading: false,
+        loading: false,
+      });
       toast.success('Successfully signed out!');
     } catch (error: any) {
       console.error('Sign out error:', error);
@@ -71,19 +146,48 @@ export const useAuthStore = create<AuthState>((set) => ({
 
 // Initialize auth state listener
 onAuthStateChanged(auth, async (user) => {
-  const state = useAuthStore.getState();
-  if (user) {
-    // Fetch user data when auth state changes
-    const usersRef = collection(db, 'users');
-    const q = query(usersRef, where('uid', '==', user.uid));
-    const querySnapshot = await getDocs(q);
-    
-    if (!querySnapshot.empty) {
-      const userData = querySnapshot.docs[0].data() as UserData;
-      state.setUserData(userData);
-    }
-  } else {
-    state.setUserData(null);
+  if (!user) {
+    useAuthStore.setState({
+      user: null,
+      userData: null,
+      isTeamLeader: false,
+      roleLoading: false,
+      loading: false,
+    });
+    return;
   }
-  state.setUser(user);
+
+  useAuthStore.setState({ roleLoading: true });
+  try {
+    const profile = await loadActiveUserProfile(user.uid);
+    if (!profile.ok) {
+      await firebaseSignOut(auth);
+      useAuthStore.setState({
+        user: null,
+        userData: null,
+        isTeamLeader: false,
+        roleLoading: false,
+        loading: false,
+      });
+      return;
+    }
+
+    useAuthStore.setState({
+      user,
+      userData: profile.userData,
+      isTeamLeader: profile.isTeamLeader,
+      roleLoading: false,
+      loading: false,
+    });
+  } catch (error) {
+    console.error('Auth state verification error:', error);
+    await firebaseSignOut(auth);
+    useAuthStore.setState({
+      user: null,
+      userData: null,
+      isTeamLeader: false,
+      roleLoading: false,
+      loading: false,
+    });
+  }
 });

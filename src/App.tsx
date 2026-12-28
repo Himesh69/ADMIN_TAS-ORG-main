@@ -21,6 +21,38 @@ import TeamMatrix from "./pages/TeamMatrix";
 import Performance from "./pages/Performance";
 import ProjectDocCreator from "./pages/ProjectDocCreator";
 
+function AuthorizedRoute({
+  children,
+  requireAdmin = false,
+}: {
+  children: React.ReactElement;
+  requireAdmin?: boolean;
+}) {
+  const { user, userData, isTeamLeader, loading, roleLoading } = useAuthStore();
+
+  if (loading || roleLoading) {
+    return (
+      <div className="min-h-[50vh] flex items-center justify-center">
+        <div className="animate-spin rounded-full h-6 w-6 border-b-2 border-blue-600"></div>
+      </div>
+    );
+  }
+
+  if (!user) {
+    return <Navigate to="/login" replace />;
+  }
+
+  const role = (userData?.role || "").toLowerCase();
+  const isAdmin = role === "admin" || role === "super_admin";
+  const allowed = requireAdmin ? isAdmin : isAdmin || isTeamLeader;
+
+  if (!allowed) {
+    return <Navigate to="/" replace />;
+  }
+
+  return children;
+}
+
 function App() {
   const { user, loading } = useAuthStore();
   const { theme } = useThemeStore();
@@ -57,13 +89,48 @@ function App() {
         />
         <Route path="/" element={user ? <Layout /> : <Navigate to="/login" />}>
           <Route index element={<Dashboard />} />
-          <Route path="users" element={<UserManagement />} />
-          <Route path="TeamManager" element={<TeamManager />} />
-          <Route path="TeamMatrix" element={<TeamMatrix />} />
+          <Route
+            path="users"
+            element={
+              <AuthorizedRoute requireAdmin>
+                <UserManagement />
+              </AuthorizedRoute>
+            }
+          />
+          <Route
+            path="TeamManager"
+            element={
+              <AuthorizedRoute>
+                <TeamManager />
+              </AuthorizedRoute>
+            }
+          />
+          <Route
+            path="TeamMatrix"
+            element={
+              <AuthorizedRoute>
+                <TeamMatrix />
+              </AuthorizedRoute>
+            }
+          />
           <Route path="calendar" element={<Calendar />} />
           <Route path="projects" element={<Projects />} />
-          <Route path="tasks" element={<Tasks />} />
-          <Route path="ViewTasks" element={<ViewTasks />} />
+          <Route
+            path="tasks"
+            element={
+              <AuthorizedRoute>
+                <Tasks />
+              </AuthorizedRoute>
+            }
+          />
+          <Route
+            path="ViewTasks"
+            element={
+              <AuthorizedRoute>
+                <ViewTasks />
+              </AuthorizedRoute>
+            }
+          />
           <Route path="Performance" element={<Performance />} />
           <Route path="mytasks" element={<MyTasks />} />
           <Route path="RaiseProjectTicket" element={<RaiseProjectTicket />} />

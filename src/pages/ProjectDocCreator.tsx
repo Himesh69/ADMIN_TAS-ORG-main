@@ -13,6 +13,32 @@ import {
 } from "firebase/firestore";
 import { db, auth } from "../lib/firebase";
 import ProjectSelector from "../components/ProjectSelector";
+import { useAuthStore } from "../store/authStore";
+import { sanitizeHtml } from "../lib/utils";
+import toast from "react-hot-toast";
+
+class EditorErrorBoundary extends React.Component<
+  { children: React.ReactNode },
+  { hasError: boolean }
+> {
+  constructor(props: { children: React.ReactNode }) {
+    super(props);
+    this.state = { hasError: false };
+  }
+  static getDerivedStateFromError() {
+    return { hasError: true };
+  }
+  render() {
+    if (this.state.hasError) {
+      return (
+        <div className="p-4 border border-red-300 bg-red-50 text-red-700 rounded">
+          Failed to render rich-text editor. Switch to Preview mode or reload.
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
 
 const ProjectDocManager = () => {
   const [projectId, setProjectId] = useState("");
@@ -22,6 +48,10 @@ const ProjectDocManager = () => {
   const [content, setContent] = useState("");
   const [previewMode, setPreviewMode] = useState(false);
   const [userEmail, setUserEmail] = useState("");
+  const { user, userData, isTeamLeader } = useAuthStore();
+  const isAdmin = ["admin", "super_admin"].includes(
+    (userData?.role || "").toLowerCase()
+  );
 
   // Get user email
   useEffect(() => {
@@ -45,11 +75,25 @@ const ProjectDocManager = () => {
 
   // Fetch documents for selected project
   const fetchDocs = async (projId: string) => {
-    const snapshot = await getDocs(collection(db, "projectDocs"));
-    const filtered = snapshot.docs
-      .map((doc) => ({ id: doc.id, ...doc.data() }))
-      .filter((d) => d.projectId === projId);
-    setDocuments(filtered);
+    if (!user?.uid) {
+      setDocuments([]);
+      return;
+    }
+    try {
+      const q =
+        isAdmin || isTeamLeader
+          ? query(collection(db, "projectDocs"), where("projectId", "==", projId))
+          : query(collection(db, "projectDocs"), where("created_by", "==", user.uid));
+      const snapshot = await getDocs(q);
+      const filtered = snapshot.docs
+        .map((doc) => ({ id: doc.id, ...doc.data() }))
+        .filter((d: any) => d.projectId === projId);
+      setDocuments(filtered);
+    } catch (error) {
+      console.error("Failed to load project documents:", error);
+      toast.error("Failed to load documents");
+      setDocuments([]);
+    }
   };
 
   const handleProjectSelect = (id: string, name: string) => {
@@ -68,27 +112,41 @@ const ProjectDocManager = () => {
 
   const handleDocClick = (docData: any) => {
     setSelectedDoc(docData);
-    setContent(docData.htmlContent);
+    setContent(typeof docData?.htmlContent === "string" ? docData.htmlContent : "");
     setPreviewMode(true);
   };
 
   const saveDocument = async () => {
-    if (!projectId || !content) return alert("Missing project or content");
+    if (!user?.uid) {
+      toast.error("Please sign in to save documents");
+      return;
+    }
+    if (!projectId || !content.trim()) {
+      toast.error("Missing project or content");
+      return;
+    }
 
+    const sanitizedContent = sanitizeHtml(content);
     let docId = selectedDoc?.id || `${projectId}_${uuidv4()}`;
     const docRef = doc(db, "projectDocs", docId);
     const docData = {
       projectId,
       projectName,
-      htmlContent: content,
-      createdBy: userEmail,
+      htmlContent: sanitizedContent,
+      createdBy: userEmail || user.email || "",
+      created_by: user.uid,
       updatedAt: new Date().toISOString(),
     };
 
-    await setDoc(docRef, docData, { merge: true });
-    alert("Document saved successfully");
-    setSelectedDoc({ id: docId, ...docData });
-    fetchDocs(projectId);
+    try {
+      await setDoc(docRef, docData, { merge: true });
+      toast.success("Document saved successfully");
+      setSelectedDoc({ id: docId, ...docData });
+      fetchDocs(projectId);
+    } catch (error: any) {
+      console.error("Failed to save document:", error);
+      toast.error(error?.message || "Failed to save document");
+    }
   };
 
   return (
@@ -168,35 +226,37 @@ const ProjectDocManager = () => {
 
               <div
                 className="relative z-10"
-                dangerouslySetInnerHTML={{ __html: content }}
+                dangerouslySetInnerHTML={{ __html: sanitizeHtml(content) }}
               />
             </div>
           ) : (
-            <ReactQuill
-              value={content}
-              onChange={setContent}
-              className="bg-white rounded shadow min-h-[300px]"
-              placeholder="Write your document here..."
-              modules={{
-                toolbar: [
-                  [{ header: [1, 2, 3, false] }],
-                  ["bold", "italic", "underline"],
-                  [{ list: "ordered" }, { list: "bullet" }],
-                  ["link", "image"],
-                  ["clean"],
-                ],
-              }}
-              formats={[
-                "header",
-                "bold",
-                "italic",
-                "underline",
-                "list",
-                "bullet",
-                "link",
-                "image",
-              ]}
-            />
+            <EditorErrorBoundary>
+              <ReactQuill
+                value={content}
+                onChange={setContent}
+                className="bg-white rounded shadow min-h-[300px]"
+                placeholder="Write your document here..."
+                modules={{
+                  toolbar: [
+                    [{ header: [1, 2, 3, false] }],
+                    ["bold", "italic", "underline"],
+                    [{ list: "ordered" }, { list: "bullet" }],
+                    ["link", "image"],
+                    ["clean"],
+                  ],
+                }}
+                formats={[
+                  "header",
+                  "bold",
+                  "italic",
+                  "underline",
+                  "list",
+                  "bullet",
+                  "link",
+                  "image",
+                ]}
+              />
+            </EditorErrorBoundary>
           )}
 
           {/* Save Button */}

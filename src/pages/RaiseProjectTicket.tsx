@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { collection, getDocs, updateDoc, doc } from "firebase/firestore";
+import { collection, getDocs, updateDoc, doc, query, where } from "firebase/firestore";
 import { db, auth } from "../lib/firebase";
 import { onAuthStateChanged } from "firebase/auth";
 import { format } from "date-fns";
@@ -25,9 +25,12 @@ const ViewTicket = () => {
 
   // Fetch project names
   useEffect(() => {
+    if (!userId) return;
     const fetchProjects = async () => {
       try {
-        const projectSnap = await getDocs(collection(db, "projects"));
+        const projectSnap = await getDocs(
+          query(collection(db, "projects"), where("members", "array-contains", userId))
+        );
         const map: { [key: string]: string } = {};
         projectSnap.forEach((docSnap) => {
           const data = docSnap.data();
@@ -40,13 +43,16 @@ const ViewTicket = () => {
     };
 
     fetchProjects();
-  }, []);
+  }, [userId]);
 
   // Fetch and filter tickets
   useEffect(() => {
+    if (!userId) return;
     const fetchTickets = async () => {
       try {
-        const ticketSnap = await getDocs(collection(db, "raiseTickets"));
+        const ticketSnap = await getDocs(
+          query(collection(db, "raiseTickets"), where("created_by", "==", userId))
+        );
         const allTickets: any[] = [];
         ticketSnap.forEach((docSnap) => {
           const ticketData = { id: docSnap.id, ...docSnap.data() };
@@ -55,7 +61,7 @@ const ViewTicket = () => {
 
         if (userId) {
           const filtered = allTickets.filter(
-            (ticket) => ticket.teamLeadId === userId
+            (ticket) => ticket.teamLeadId === userId || ticket.created_by === userId
           );
           setTickets(filtered);
         }
